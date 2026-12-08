@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>図面差し替えツール</title>
+<meta name="claude:search" content="旧図面PDF（一式図）と新図面PDFを読み込み、右下図枠の図面番号を自動で読み取って照合し、旧ページを新ページに差し替えた一式PDFを出力するブラウザツール。サムネイルで照合結果を確認・修正してからボタンで実行する。図面差替、図番照合、PDFページ置換。">
+<style>
+/* VOICE: 実務の道具。静かで正確、図面の図枠のような罫線。
+   IDEA: 図面の差替表（旧→新の対照表）
+   PICTURE: 新旧サムネイルの対照行そのもの
+   COLOUR/TYPE: 白地・墨色・差替の朱（見積図スタンプの赤）、Noto Sans JP
+   LAYOUT: 1列。読込 → 照合結果 → 出力プレビューと実行 */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#15191c);--ink:light-dark(#1b2228,#e6e9eb);--sub:light-dark(#5d6870,#9aa5ad);--line:light-dark(#d5dade,#323a40);--pane:light-dark(#f4f6f7,#1d2327);--red:light-dark(#d2361b,#ff6a4d);--ok:light-dark(#1f6f4a,#5fd39a);--warn:light-dark(#a15c00,#f2b14c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px);max-width:1240px;margin:0 auto}
+h1{font-size:clamp(26px,4vw,36px);line-height:1.1;margin:0 0 6px}
+h2{font-size:20px;margin:0 0 12px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+h2 small{font-size:14px;font-weight:400;color:var(--sub)}
+button,select,input{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;padding:0 18px;border-radius:6px;border:1px solid var(--line);background:var(--pane);cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible,label.drop:focus-within{outline:3px solid var(--red);outline-offset:2px}
+button.go{background:var(--red);border-color:var(--red);color:#fff;font-weight:700}
+button:disabled{opacity:.45;cursor:not-allowed}
+.muted{color:var(--sub);font-size:14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{border-bottom:2px solid var(--ink)}
+.top p{margin:0;color:var(--sub);max-width:70ch}
+.files{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:18px}
+label.drop{display:block;border:2px dashed var(--line);border-radius:8px;padding:16px;cursor:pointer;background:var(--pane);min-height:104px}
+label.drop.has{border-style:solid;border-color:var(--ink)}
+label.drop.over{border-color:var(--red)}
+label.drop b{display:block;font-size:17px}
+label.drop input{position:absolute;opacity:0;width:1px;height:1px}
+.fname{display:block;margin-top:6px;font-size:14px;overflow-wrap:anywhere}
+details.opt{margin-top:14px;border:1px solid var(--line);border-radius:8px;padding:10px 14px}
+details.opt summary{cursor:pointer;font-weight:700;min-height:28px}
+.optg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:10px}
+.optg fieldset{border:0;margin:0;padding:0}
+.optg legend{font-weight:700;font-size:14px;margin-bottom:4px}
+.optg label{display:flex;gap:8px;align-items:center;min-height:32px;font-size:15px}
+.optg input[type=number]{width:5em;padding:4px 6px;border:1px solid var(--line);border-radius:4px;background:var(--bg)}
+.run{display:flex;gap:12px;align-items:center;margin-top:16px;flex-wrap:wrap}
+.bar{flex:1 1 240px;height:10px;border-radius:5px;background:var(--pane);border:1px solid var(--line);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--red);transition:width .2s}
+#status{font-size:14px;color:var(--sub);flex-basis:100%}
+@media(max-width:700px){.files,.optg{grid-template-columns:minmax(0,1fr)}}
+</style>
+<header class="band top">
+  <h1>図面差し替えツール</h1>
+  <p>旧図面（一式）の中から、新図面と<strong>同じ図面番号</strong>のページを自動で探して差し替えます。照合結果をサムネイルで確認し、「差し替えを実行」を押すまでPDFは作りません。ファイルはこのブラウザ内だけで処理されます。</p>
+  <div class="files">
+    <label class="drop" id="dOld"><b>① 旧図面（一式）PDF</b><span class="muted">ここにドロップ、またはクリックして選択</span><span class="fname" id="nOld"></span><input type="file" id="fOld" accept="application/pdf,.pdf"></label>
+    <label class="drop" id="dNew"><b>② 新図面（差し替える分）PDF</b><span class="muted">ここにドロップ、またはクリックして選択</span><span class="fname" id="nNew"></span><input type="file" id="fNew" accept="application/pdf,.pdf"></label>
+  </div>
+  <details class="opt">
+    <summary>設定（用紙サイズ・追加図面・図番の読取位置）</summary>
+    <div class="optg">
+      <fieldset><legend>差し替えたページの用紙サイズ</legend>
+        <label><input type="radio" name="size" value="fit" checked> 旧ページのサイズに合わせる</label>
+        <label><input type="radio" name="size" value="keep"> 新図面のサイズのまま</label></fieldset>
+      <fieldset><legend>旧図面に無い図番の新図面</legend>
+        <label><input type="radio" name="add" value="order" checked> 図番順の位置に挿入</label>
+        <label><input type="radio" name="add" value="end"> 最後に追加</label>
+        <label><input type="radio" name="add" value="skip"> 入れない</label></fieldset>
+      <fieldset><legend>図番の読取位置（右下の図枠・ページに対する%）</legend>
+        <label>左端 <input type="number" id="rx" value="93" min="50" max="99"> %</label>
+        <label>上端 <input type="number" id="ry" value="95" min="50" max="99"> %</label>
+        <span class="muted">変更後は「照合をやり直す」</span></fieldset>
+    </div>
+  </details>
+  <div class="run">
+    <button class="go" id="bAnalyze" disabled>図番を読み取って照合</button>
+    <div class="bar"><i id="pg"></i></div>
+    <span id="status">2つのPDFを選んでください。</span>
+  </div>
+</header>
+
+<style>
+.pairs{display:grid;gap:10px}
+.pair{display:grid;grid-template-columns:150px minmax(0,1fr) 40px 150px minmax(0,1fr) 120px;gap:12px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:10px}
+.pair.warn{border-color:var(--warn)}
+.th{width:150px;aspect-ratio:1.414;background:#fff;border:1px solid var(--line);border-radius:3px;cursor:zoom-in;padding:0;display:block;overflow:hidden}
+.th img{width:100%;height:100%;object-fit:contain;display:block}
+.th.none{display:grid;place-items:center;cursor:default;color:#888;font-size:13px;background:var(--pane)}
+.no{font-size:22px;font-weight:700;white-space:nowrap}
+.tt{font-size:14px;color:var(--sub)}
+.arw{font-size:24px;color:var(--sub);text-align:center}
+.pair select{width:100%;min-height:44px;border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:0 8px}
+.badge{display:inline-block;padding:4px 10px;border-radius:99px;font-size:14px;font-weight:700;white-space:nowrap;text-align:center}
+.b-rep{background:var(--red);color:#fff}.b-add{background:var(--ok);color:#fff}.b-skip{background:var(--pane);color:var(--sub);border:1px solid var(--line)}
+.wmsg{grid-column:1/-1;color:var(--warn);font-size:14px;margin:0}
+@media(max-width:860px){.pair{grid-template-columns:110px minmax(0,1fr)}.th{width:110px}.arw{display:none}.pair .badge{justify-self:start}}
+</style>
+<section class="band" id="sPairs" hidden>
+  <h2>照合結果 <small id="pairSum"></small></h2>
+  <p class="muted" style="margin-top:-6px">サムネイルを押すと新旧を並べて拡大表示します。違っていれば右の選択欄で差し替え先を変えられます。</p>
+  <div class="pairs" id="pairs"></div>
+</section>
+
+<style>
+.og{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin-top:12px}
+.oc{border:1px solid var(--line);border-radius:6px;padding:6px;font-size:13px}
+.oc.hit{border-color:var(--red);box-shadow:inset 0 0 0 1px var(--red)}
+.oc .th{width:100%}
+.oc input{width:100%;margin-top:4px;padding:6px;border:1px solid var(--line);border-radius:4px;background:var(--bg);font-size:16px}
+.oc .src{color:var(--sub)}
+details.old{margin-top:24px;border-top:1px solid var(--line);padding-top:14px}
+details.old summary{cursor:pointer;font-weight:700;font-size:18px;min-height:32px}
+</style>
+<section class="band" id="sOld" hidden style="padding-top:0">
+  <details class="old"><summary>旧図面の図番読取結果 <span class="muted" id="oldSum"></span></summary>
+    <p class="muted">読み違いがあれば直接書き換えてください（照合に即反映）。「文字」＝PDF内の文字、「OCR」＝画像から読取。</p>
+    <div class="og" id="og"></div>
+  </details>
+</section>
+
+<style>
+.strip{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 12px;scroll-snap-type:x proximity}
+.sp{flex:none;width:112px;scroll-snap-align:start;font-size:12px;text-align:center}
+.sp .th{width:112px;cursor:zoom-in}
+.sp.rep .th{outline:3px solid var(--red)}.sp.add .th{outline:3px solid var(--ok)}
+.go-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:8px}
+#log{white-space:pre-wrap;background:var(--pane);border:1px solid var(--line);border-radius:6px;padding:12px;font-size:14px;margin-top:12px}
+</style>
+<section class="band" id="sOut" hidden style="border-top:2px solid var(--ink)">
+  <h2>出力プレビュー <small id="outSum"></small></h2>
+  <div class="strip" id="strip"></div>
+  <div class="go-row">
+    <button class="go" id="bRun">差し替えを実行してPDFを保存</button>
+    <button id="bCopy">差替一覧をコピー</button>
+    <span id="runMsg" class="muted"></span>
+  </div>
+  <div id="log" hidden></div>
+</section>
+
+<style>
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:none;z-index:9;padding:16px}
+#modal.on{display:flex;flex-direction:column}
+#modal .mh{display:flex;justify-content:space-between;align-items:center;color:#fff;gap:10px}
+#modal .mb{flex:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:10px;overflow:auto}
+#modal figure{margin:0;background:#fff;border-radius:4px;padding:6px;display:flex;flex-direction:column}
+#modal figcaption{color:#222;font-weight:700;font-size:15px;padding:2px 4px 6px}
+#modal canvas{width:100%;height:auto;display:block}
+@media(max-width:700px){#modal .mb{grid-template-columns:minmax(0,1fr)}}
+</style>
+<div id="modal" role="dialog" aria-modal="true" aria-label="拡大表示">
+  <div class="mh"><strong id="mTitle"></strong><button id="mClose">閉じる（Esc）</button></div>
+  <div class="mb" id="mBody"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+{
+const LIB={pdfWorker:"https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js",
+  tWorker:"https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js",
+  tCore:"https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1",
+  tLangCdn:"https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int"};
+pdfjsLib.GlobalWorkerOptions.workerSrc=LIB.pdfWorker;
+const $=id=>document.getElementById(id);
+const S={old:null,nw:null,oldPages:[],newPages:[],over:{},analyzed:false};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const status=t=>$('status').textContent=t;
+const prog=f=>$('pg').style.width=Math.round(f*100)+'%';
+
+// ---------- ファイル選択 ----------
+function bindDrop(lbl,inp,key,nm){
+  const set=f=>{if(!f)return;if(!/\.pdf$/i.test(f.name)&&f.type!=='application/pdf'){status('PDFを選んでください：'+f.name);return}
+    S[key]={file:f,name:f.name};$(nm).textContent=f.name+'（'+(f.size/1048576).toFixed(1)+' MB）';$(lbl).classList.add('has');
+    S.analyzed=false;$('bAnalyze').textContent='図番を読み取って照合';$('bAnalyze').disabled=!(S.old&&S.nw);
+    if(S.old&&S.nw)status('「図番を読み取って照合」を押してください。');};
+  $(inp).addEventListener('change',e=>set(e.target.files[0]));
+  const d=$(lbl);
+  d.addEventListener('dragover',e=>{e.preventDefault();d.classList.add('over')});
+  d.addEventListener('dragleave',()=>d.classList.remove('over'));
+  d.addEventListener('drop',e=>{e.preventDefault();d.classList.remove('over');set(e.dataTransfer.files[0])});
+}
+bindDrop('dOld','fOld','old','nOld');bindDrop('dNew','fNew','nw','nNew');
+
+// ---------- 図番の正規化 ----------
+const HY=/[‐‑‒–—―−ーｰ－]/g;
+function z2h(s){return s.replace(/[Ａ-Ｚａ-ｚ０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0))}
+function norm(s){
+  if(!s)return '';s=z2h(String(s)).toUpperCase().replace(HY,'-').replace(/\s+/g,'');
+  let m=s.match(/([A-Z]{1,3})-([0-9O]{1,4})(?![0-9])/)||s.match(/^([A-Z]{1,3})([0-9]{1,4})$/);
+  return m?m[1]+'-'+m[2].replace(/O/g,'0'):'';
+}
+function keyCmp(a,b){const[pa,na]=a.split('-'),[pb,nb]=b.split('-');
+  if(pa!==pb)return pa<pb?-1:1;return (parseInt(na,10)-parseInt(nb,10))||(na.length-nb.length)}
+
+// ---------- PDF読込・解析 ----------
+async function loadDoc(f){const buf=await f.arrayBuffer();return{buf,pdf:await pdfjsLib.getDocument({data:new Uint8Array(buf.slice(0))}).promise}}
+async function thumb(page,w){const v0=page.getViewport({scale:1});const vp=page.getViewport({scale:w/v0.width});
+  const c=document.createElement('canvas');c.width=Math.ceil(vp.width);c.height=Math.ceil(vp.height);
+  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+  await page.render({canvasContext:x,viewport:vp}).promise;
+  return new Promise(r=>c.toBlob(b=>r(URL.createObjectURL(b)),'image/jpeg',.8));}
+function region(){return{x:Math.min(99,Math.max(50,+$('rx').value||93))/100,y:Math.min(99,Math.max(50,+$('ry').value||95))/100}}
+async function textNo(page){
+  const vp=page.getViewport({scale:1});const tc=await page.getTextContent();
+  const items=tc.items.map(it=>{const[x,y]=vp.convertToViewportPoint(it.transform[4],it.transform[5]);return{s:(it.str||'').trim(),x:x/vp.width,y:y/vp.height}}).filter(i=>i.s&&i.x>.6&&i.y>.85);
+  let no='',title='';
+  for(const it of items){const n=norm(it.s);if(n&&/^[A-ZＡ-Ｚ]/.test(z2h(it.s).trim())&&(!no||it.x>.8))no=n}
+  const t=items.find(i=>/^title$/i.test(i.s));
+  if(t){const c=items.filter(i=>i!==t&&Math.abs(i.y-t.y)<.012&&i.x>t.x).sort((a,b)=>a.x-b.x)[0];if(c)title=c.s.replace(/\s+/g,' ')}
+  return{no,title};
+}
+let tw=null;
+async function ocrWorker(){
+  if(tw)return tw;
+  if(!window.Tesseract)throw new Error('OCRライブラリを読み込めませんでした');
+  // OCR用の文字データは同梱の eng-traineddata.js から読む（無ければCDNへ）
+  const own=new URL('eng-traineddata.js',location.href).href;
+  const src=`const _f=self.fetch.bind(self);let _d=null;
+self.fetch=async(u,...a)=>{if(String(u).indexOf('eng.traineddata')>=0){try{if(!_d){importScripts(${JSON.stringify(own)});const b=atob(self.ENG_TRAINEDDATA_B64);_d=new Uint8Array(b.length);for(let i=0;i<b.length;i++)_d[i]=b.charCodeAt(i)}return new Response(_d)}catch(e){}}return _f(u,...a)};
+importScripts(${JSON.stringify(LIB.tWorker)});`;
+  const wurl=URL.createObjectURL(new Blob([src],{type:'text/javascript'}));
+  tw=await Tesseract.createWorker('eng',1,{workerPath:wurl,workerBlobURL:false,corePath:LIB.tCore,langPath:LIB.tLangCdn,cacheMethod:'none'});
+  await tw.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-',tessedit_pageseg_mode:'7'});
+  return tw;
+}
+async function ocrNo(page){
+  const r=region(),sc=3,v=page.getViewport({scale:sc});
+  const x0=Math.floor(v.width*r.x),y0=Math.floor(v.height*r.y),w=Math.ceil(v.width-x0),h=Math.ceil(v.height*.995-y0);
+  const c=document.createElement('canvas');c.width=w;c.height=Math.max(10,h);
+  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,c.height);
+  await page.render({canvasContext:x,viewport:page.getViewport({scale:sc,offsetX:-x0,offsetY:-y0})}).promise;
+  const wk=await ocrWorker();const res=await wk.recognize(c);
+  return ocrNorm(res.data.text);
+}
+// OCRは頭文字の S を 5、B を 8 などと読み違えるため補正（最後に出てくる「記号-番号」を採用）
+const D2A={'0':'O','1':'I','2':'Z','5':'S','6':'G','8':'B'};
+function ocrNorm(t){
+  const s=String(t||'').toUpperCase().replace(HY,'-');
+  const ms=[...s.matchAll(/([A-Z0-9]{1,3})-([0-9O]{1,4})(?![0-9])/g)];
+  for(let k=ms.length-1;k>=0;k--){
+    const pre=ms[k][1].replace(/[0-9]/g,c=>D2A[c]||'#');
+    if(/^[A-Z]{1,3}$/.test(pre))return pre+'-'+ms[k][2].replace(/O/g,'0');
+  }
+  return '';
+}
+async function analyzeDoc(doc,label,base,span){
+  const out=[];const n=doc.pdf.numPages;
+  for(let i=1;i<=n;i++){
+    status(label+' '+i+' / '+n+' ページを読取中…');
+    const p=await doc.pdf.getPage(i);const vp=p.getViewport({scale:1});
+    const t=await textNo(p);let no=t.no,src=no?'文字':'';
+    if(!no){try{no=await ocrNo(p);src=no?'OCR':'読めず'}catch(e){src='OCR不可';console.warn(e)}}
+    out.push({i:i-1,no,read:no,src,title:t.title,w:vp.width,h:vp.height,img:await thumb(p,300)});
+    prog(base+span*i/n);
+  }
+  return out;
+}
+$('bAnalyze').addEventListener('click',async()=>{
+  $('bAnalyze').disabled=true;S.over={};
+  try{
+    status('PDFを開いています…');prog(0);
+    S.oldDoc=await loadDoc(S.old.file);S.newDoc=await loadDoc(S.nw.file);
+    S.newPages=await analyzeDoc(S.newDoc,'新図面',0,.15);
+    S.oldPages=await analyzeDoc(S.oldDoc,'旧図面',.15,.85);
+    S.analyzed=true;prog(1);
+    const miss=S.oldPages.filter(p=>!p.no).length;
+    status('読取完了：旧'+S.oldPages.length+'ページ／新'+S.newPages.length+'ページ'+(miss?'（旧で図番なし・読めず '+miss+'ページ）':'')+'。下の照合結果を確認してください。');
+    render();$('sPairs').scrollIntoView({behavior:'smooth'});
+  }catch(e){console.error(e);status('エラー：'+(e.message||e))}
+  $('bAnalyze').disabled=false;$('bAnalyze').textContent='照合をやり直す';
+});
+
+// ---------- 照合 ----------
+function plan(){
+  const byNo={};S.oldPages.forEach(p=>{if(p.no)(byNo[p.no]=byNo[p.no]||[]).push(p.i)});
+  const rows=S.newPages.map(np=>{
+    const cand=byNo[np.no]||[];let target,how;
+    if(np.i in S.over){target=S.over[np.i];how='手動'}else{target=cand.length?String(cand[0]):'add';how=cand.length?'自動':'該当なし'}
+    return{np,target,how,dup:cand.length>1}
+  });
+  const used={};rows.forEach(r=>{if(/^\d+$/.test(r.target))(used[r.target]=used[r.target]||[]).push(r)});
+  rows.forEach(r=>r.clash=/^\d+$/.test(r.target)&&used[r.target].length>1);
+  // 出力順
+  const addMode=document.querySelector('input[name=add]:checked').value;
+  const seq=S.oldPages.map(p=>({kind:'old',p}));
+  rows.forEach(r=>{if(/^\d+$/.test(r.target)){const k=seq.findIndex(s=>s.kind==='old'&&s.p.i===+r.target);if(k>=0&&!r.clash)seq[k]={kind:'rep',p:r.np,old:S.oldPages[+r.target]}}});
+  const adds=rows.filter(r=>r.target==='add'&&addMode!=='skip').sort((a,b)=>a.np.no&&b.np.no?keyCmp(a.np.no,b.np.no):0);
+  for(const r of adds){
+    let at=seq.length;
+    if(addMode==='order'&&r.np.no){
+      const pre=r.np.no.split('-')[0];let last=-1,first=-1;
+      seq.forEach((s,k)=>{const no=s.kind==='rep'?s.p.no:s.p.no;if(!no||no.split('-')[0]!==pre)return;if(first<0)first=k;if(keyCmp(no,r.np.no)<0)last=k});
+      at=last>=0?last+1:first>=0?first:seq.length;
+    }
+    const ref=seq[Math.min(at,seq.length-1)]||seq[seq.length-1];
+    seq.splice(at,0,{kind:'add',p:r.np,ref:ref&&(ref.kind==='old'?ref.p:ref.old||null)});
+  }
+  return{rows,seq};
+}
+function thBtn(p,side,cls){return p?`<button class="th ${cls||''}" data-side="${side}" data-i="${p.i}" aria-label="拡大表示"><img src="${p.img}" alt=""></button>`:`<div class="th none">なし</div>`}
+function render(){
+  if(!S.analyzed)return;
+  const{rows,seq}=plan();
+  const opts=S.oldPages.map(p=>`<option value="${p.i}">旧 ${p.i+1}p　${esc(p.no||'図番なし')}</option>`).join('');
+  $('pairs').innerHTML=rows.map(r=>{
+    const op=/^\d+$/.test(r.target)?S.oldPages[+r.target]:null;
+    const b=op?(r.clash?'<span class="badge b-skip">重複</span>':'<span class="badge b-rep">差替</span>'):r.target==='add'?'<span class="badge b-add">追加</span>':'<span class="badge b-skip">入れない</span>';
+    const warn=r.clash?'<p class="wmsg">同じ旧ページに複数の新図面が割り当てられています。どちらかを変更してください。</p>':r.dup?'<p class="wmsg">旧図面に同じ図番が複数あります。差し替え先が正しいか確認してください。</p>':(!r.np.no?'<p class="wmsg">新図面の図番が読めませんでした。差し替え先を手動で選んでください。</p>':'');
+    return `<div class="pair${warn?' warn':''}">
+      ${thBtn(r.np,'new')}
+      <div><div class="no">${esc(r.np.no||'図番なし')}</div><div class="tt">新 ${r.np.i+1}p ${esc(r.np.title||'')}</div></div>
+      <div class="arw" aria-hidden="true">→</div>
+      ${thBtn(op,'old')}
+      <div><select data-n="${r.np.i}" aria-label="差し替え先">${opts}<option value="add">追加（差し替えない）</option><option value="skip">入れない</option></select>
+        <div class="tt">${r.how}${op?'：旧 '+(op.i+1)+'p '+esc(op.no):''}</div></div>
+      ${b}${warn}</div>`}).join('');
+  rows.forEach(r=>{const s=$('pairs').querySelector(`select[data-n="${r.np.i}"]`);s.value=r.target});
+  const nRep=seq.filter(s=>s.kind==='rep').length,nAdd=seq.filter(s=>s.kind==='add').length;
+  $('pairSum').textContent=`新図面 ${rows.length}枚 → 差替 ${nRep}・追加 ${nAdd}・入れない ${rows.filter(r=>r.target==='skip').length}`;
+  // 旧ページ一覧
+  const hit=new Set(seq.filter(s=>s.kind==='rep').map(s=>s.old.i));
+  $('og').innerHTML=S.oldPages.map(p=>`<div class="oc${hit.has(p.i)?' hit':''}">${thBtn(p,'old')}<div>${p.i+1}p <span class="src">${esc(p.src)}</span></div><input data-o="${p.i}" value="${esc(p.no)}" placeholder="図番なし" aria-label="旧${p.i+1}ページの図番"></div>`).join('');
+  $('oldSum').textContent=`（${S.oldPages.length}ページ・図番あり ${S.oldPages.filter(p=>p.no).length}）`;
+  // 出力プレビュー
+  $('strip').innerHTML=seq.map((s,k)=>{const lab=s.kind==='rep'?'差替':s.kind==='add'?'追加':'';
+    return `<div class="sp ${s.kind}">${thBtn(s.p,s.kind==='old'?'old':'new')}<div>${k+1}. ${esc(s.p.no||'—')}${lab?' <b style="color:var(--'+(s.kind==='rep'?'red':'ok')+')">'+lab+'</b>':''}</div></div>`}).join('');
+  const bad=rows.some(r=>r.clash);
+  $('outSum').textContent=`出力 ${seq.length}ページ（旧 ${S.oldPages.length}ページ中 差替 ${nRep}、追加 ${nAdd}）`;
+  $('bRun').disabled=bad||(!nRep&&!nAdd);$('runMsg').textContent=bad?'重複を解消すると実行できます。':(!nRep&&!nAdd)?'差し替える図面がありません。':'';
+  ['sPairs','sOld','sOut'].forEach(id=>$(id).hidden=false);
+  S.seq=seq;S.rows=rows;
+}
+$('pairs').addEventListener('change',e=>{const s=e.target.closest('select[data-n]');if(!s)return;S.over[+s.dataset.n]=s.value;render()});
+$('og').addEventListener('change',e=>{const t=e.target.closest('input[data-o]');if(!t)return;const p=S.oldPages[+t.dataset.o];p.no=norm(t.value)||'';p.src=p.no===p.read?p.src:'手入力';render()});
+document.querySelectorAll('input[name=add]').forEach(r=>r.addEventListener('change',render));
+
+// ---------- 拡大表示 ----------
+async function big(doc,i,cap){const p=await doc.pdf.getPage(i+1);const v0=p.getViewport({scale:1});const sc=Math.min(2.2,1600/v0.width);const vp=p.getViewport({scale:sc});
+  const f=document.createElement('figure');const fc=document.createElement('figcaption');fc.textContent=cap;const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;f.append(fc,c);
+  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);p.render({canvasContext:x,viewport:vp});return f}
+async function openView(side,i){
+  const m=$('modal'),b=$('mBody');b.innerHTML='';m.classList.add('on');$('mClose').focus();
+  let np=null,op=null;
+  if(side==='new'){np=S.newPages[i];const r=S.rows.find(r=>r.np.i===i);if(r&&/^\d+$/.test(r.target))op=S.oldPages[+r.target]}
+  else{op=S.oldPages[i];const r=S.rows.find(r=>r.target===String(i));if(r)np=r.np}
+  $('mTitle').textContent=(np?'新 '+(np.no||''):'')+(np&&op?'　⇔　':'')+(op?'旧 '+(op.i+1)+'p '+(op.no||''):'');
+  if(op)b.append(await big(S.oldDoc,op.i,'旧図面 '+(op.i+1)+'ページ　'+(op.no||'図番なし')));
+  if(np)b.append(await big(S.newDoc,np.i,'新図面 '+(np.i+1)+'ページ　'+(np.no||'図番なし')));
+}
+document.addEventListener('click',e=>{const t=e.target.closest('button.th');if(t)openView(t.dataset.side,+t.dataset.i)});
+const closeM=()=>{$('modal').classList.remove('on');$('mBody').innerHTML=''};
+$('mClose').addEventListener('click',closeM);
+$('modal').addEventListener('click',e=>{if(e.target.id==='modal')closeM()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeM()});
+
+// ---------- 実行 ----------
+function stamp(){const d=new Date();return d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0')}
+function logText(){return S.seq.map((s,k)=>s.kind==='rep'?`${k+1}p ${s.p.no}　差替（旧 ${s.old.i+1}p → 新 ${s.p.i+1}p）`:s.kind==='add'?`${k+1}p ${s.p.no||'図番なし'}　追加（新 ${s.p.i+1}p）`:null).filter(Boolean).join('\n')}
+async function savePdf(bytes,name){
+  const blob=new Blob([bytes],{type:'application/pdf'});
+  let dl=null;try{if(window.claude&&window.claude.use)dl=await window.claude.use('downloads')}catch(e){}
+  if(dl){try{await dl.save({filename:name,data:blob});return '保存しました：'+name}catch(e){if(e&&e.code==='declined')return '保存をキャンセルしました。';if(e&&e.code!=='unavailable')return '保存できませんでした（'+(e.code||e.message)+'）'}}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();
+  return 'ダウンロードを開始しました：'+name;
+}
+$('bRun').addEventListener('click',async()=>{
+  const btn=$('bRun');btn.disabled=true;$('runMsg').textContent='PDFを作成中…（大きなファイルは数十秒かかります）';
+  try{
+    const{PDFDocument}=PDFLib;
+    const oldD=await PDFDocument.load(S.oldDoc.buf.slice(0),{ignoreEncryption:true});
+    const newD=await PDFDocument.load(S.newDoc.buf.slice(0),{ignoreEncryption:true});
+    const out=await PDFDocument.create();const fit=document.querySelector('input[name=size]:checked').value==='fit';
+    const oldCopies=await out.copyPages(oldD,S.seq.filter(s=>s.kind==='old').map(s=>s.p.i));let oc=0;
+    for(const s of S.seq){
+      if(s.kind==='old'){out.addPage(oldCopies[oc++]);continue}
+      const srcPg=newD.getPage(s.p.i);const ref=s.kind==='rep'?oldD.getPage(s.old.i):(s.ref?oldD.getPage(s.ref.i):null);
+      const nr=srcPg.getRotation().angle%360;
+      if(!fit||!ref||nr){const[cp]=await out.copyPages(newD,[s.p.i]);out.addPage(cp);continue}
+      let{width:W,height:H}=ref.getSize();if(ref.getRotation().angle%180)[W,H]=[H,W];
+      const em=await out.embedPage(srcPg);const k=Math.min(W/em.width,H/em.height);
+      const pg=out.addPage([W,H]);pg.drawPage(em,{x:(W-em.width*k)/2,y:(H-em.height*k)/2,width:em.width*k,height:em.height*k});
+    }
+    const bytes=await out.save();
+    const base=S.old.name.replace(/\.pdf$/i,'').replace(/^旧_?/,'');
+    const name=base+'_差替済_'+stamp()+'.pdf';
+    $('runMsg').textContent=await savePdf(bytes,name)+'（'+(bytes.length/1048576).toFixed(1)+' MB・'+out.getPageCount()+'ページ）';
+    $('log').hidden=false;$('log').textContent='差替一覧\n'+logText();
+  }catch(e){console.error(e);$('runMsg').textContent='エラー：'+(e.message||e)}
+  btn.disabled=false;
+});
+$('bCopy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(logText());$('runMsg').textContent='差替一覧をコピーしました。'}catch(e){$('log').hidden=false;$('log').textContent='差替一覧\n'+logText();$('runMsg').textContent='コピーできなかったため下に表示しました。'}});
+}
+</script>
+</body>
+</html>
