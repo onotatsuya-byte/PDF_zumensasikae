@@ -279,6 +279,7 @@ bindDrop('dOld','fOld','old','nOld',false);bindDrop('dNew','fNew','nw','nNew',tr
 
 // ---------- 図番の正規化 ----------
 const HY=/[‐‑‒–—―−ーｰ－─━﹣⁃]/g;
+const PAREN=/[（(][^（()）\n]*[）)]/g; // 「E-07(確E-01)」の括弧内（参照番号）は図番として扱わない
 function z2h(s){return s.replace(/[Ａ-Ｚａ-ｚ０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0))}
 function norm(s){
   if(!s)return '';s=z2h(String(s)).toUpperCase().replace(HY,'-').replace(/\s+/g,'');
@@ -317,7 +318,7 @@ async function thumb(page,w){const v0=page.getViewport({scale:1});const vp=page.
   const c=document.createElement('canvas');c.width=Math.ceil(vp.width);c.height=Math.ceil(vp.height);
   const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
   await page.render({canvasContext:x,viewport:vp}).promise;
-  return new Promise(r=>c.toBlob(b=>r(URL.createObjectURL(b)),'image/jpeg',.8));}
+  return new Promise(r=>c.toBlob(b=>{c.width=c.height=0;r(URL.createObjectURL(b))},'image/jpeg',.8));}
 function region(){return{x:Math.min(99,Math.max(50,+$('rx').value||93))/100,y:Math.min(99,Math.max(50,+$('ry').value||95))/100}}
 async function textNo(page,doc){
   const vp=page.getViewport({scale:1});const tc=await page.getTextContent();
@@ -328,7 +329,7 @@ async function textNo(page,doc){
   for(const k of order){const[b0,b1,b2,b3]=rs[k].b;
     const inb=items.filter(i=>i.x>=b0-.005&&i.x<=b2&&i.y>=b1&&i.y<=b3+.01);
     const lines=[];inb.sort((a,b)=>a.y-b.y).forEach(it=>{const l=lines.find(l=>Math.abs(l.y-it.y)<.006);l?l.a.push(it):lines.push({y:it.y,a:[it]})});
-    for(const l of lines){const s=z2h(l.a.sort((a,b)=>a.x-b.x).map(i=>i.s).join('')).toUpperCase().replace(HY,'-');
+    for(const l of lines){const s=z2h(l.a.sort((a,b)=>a.x-b.x).map(i=>i.s).join('')).toUpperCase().replace(HY,'-').replace(PAREN,' ');
       const m=[...s.matchAll(RX_STRICT)].filter(m=>/^[A-Z]+$/.test(m[1])).pop();if(m){no=m[1]+'-'+fixNum(m[2]);continue}
       if(rs[k].loose){const q=s.match(RX_LOOSE);if(q)no=q[1]+'-'+fixNum(q[2])}}
     if(no){doc.thit[k]=(doc.thit[k]||0)+1;break}
@@ -374,6 +375,7 @@ async function ocrBox(page,rg){
   x.putImageData(im,0,0);
   const wk=await ocrWorker();let out='';
   for(const psm of rg.psm.split(',')){await wk.setParameters({tessedit_pageseg_mode:psm});const t=(await wk.recognize(c)).data.text;out+=t+'\n';if(ocrNorm(t,rg.loose))break}
+  c.width=c.height=0;
   return out;
 }
 async function ocrNo(page,doc){
@@ -387,7 +389,7 @@ async function ocrNo(page,doc){
 // OCRは頭文字の S を 5、B を 8 などと読み違えるため補正。「S - 101」のような空白も許す
 const D2A={'0':'O','1':'I','2':'Z','5':'S','6':'G','8':'B'};
 function ocrNorm(t,loose){
-  const s=String(t||'').toUpperCase().replace(HY,'-');
+  const s=String(t||'').toUpperCase().replace(HY,'-').replace(PAREN,' ');
   if(loose){ // 指定範囲：行が「A 03」「S 213」だけなら図番とみなす
     for(const ln of s.split(/\n/).reverse()){const q=ln.match(RX_LOOSE);if(q&&fixNum(q[2]).split('-')[0].length>=2)return q[1]+'-'+fixNum(q[2])}}
   // 数字だけの頭（日付「2026-11」など）は1桁（5→S など）のときだけ補正対象にする
@@ -409,6 +411,8 @@ async function analyzeDoc(doc,label,base,span,prev){
     const p=await doc.pdf.getPage(i);const vp=p.getViewport({scale:1});
     const{no,src,part,title}=await readNo(p,doc);
     out.push({i:i-1,no,read:no,src,part,title,w:vp.width,h:vp.height,img:prev&&prev[i-1]?prev[i-1].img:await thumb(p,300)});
+    p.cleanup(); // 重い図面でメモリが溜まらないよう、ページごとに解放
+    if(i%10===0)await new Promise(r=>setTimeout(r,0));
     prog(base+span*i/n);
   }
   // 頭文字が欠けて番号だけ読めたページは、このPDFで一番多い頭文字で補う
