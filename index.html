@@ -142,11 +142,42 @@ details.old summary{cursor:pointer;font-weight:700;font-size:18px;min-height:32p
 .sp .th{width:112px;cursor:zoom-in}
 .sp.rep .th{outline:3px solid var(--red)}.sp.add .th{outline:3px solid var(--ok)}
 .go-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:8px}
+h3{font-size:18px;margin:18px 0 10px}
+.cover{border:1px solid var(--line);border-radius:8px;padding:14px;margin:6px 0 14px}
+.cg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:18px;align-items:start}
+.cf label.t{display:block;font-weight:700;font-size:14px;margin-bottom:10px}
+.cf input[type=date],.cf textarea{display:block;width:100%;margin-top:4px;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-size:16px;font-family:inherit}
+.cf textarea{min-height:150px;resize:vertical;line-height:1.5}
+.cf .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:15px;margin-bottom:8px}
+.cf .row label{display:flex;gap:6px;align-items:center;min-height:32px}
+#cvWrap{position:relative;background:#fff;border:1px solid var(--line);border-radius:3px;overflow:hidden;touch-action:none;user-select:none}
+#cvPage{display:block;width:100%;height:auto}
+#cvBox{position:absolute;cursor:move;display:none;box-shadow:0 0 0 2px rgba(210,54,27,.35)}
+@media(max-width:800px){.cg{grid-template-columns:minmax(0,1fr)}}
 #log{white-space:pre-wrap;background:var(--pane);border:1px solid var(--line);border-radius:6px;padding:12px;font-size:14px;margin-top:12px}
 </style>
 <section class="band" id="sOut" hidden style="border-top:2px solid var(--ink)">
   <h2>出力プレビュー <small id="outSum"></small></h2>
   <div class="strip" id="strip"></div>
+  <div class="cover">
+    <h3 style="margin-top:0">表紙への記入</h3>
+    <div class="cg">
+      <div class="cf">
+        <div class="row"><label><input type="checkbox" id="cvOn" checked> 表紙（1ページ目）に記入する</label></div>
+        <label class="t">日付<input type="date" id="cvDate"></label>
+        <label class="t">記入内容（複数行可）<textarea id="cvText" placeholder="例：A-100 1階平面図 差替"></textarea></label>
+        <div class="row"><span>文字の大きさ</span>
+          <label><input type="radio" name="cvSz" value="10"> 小</label>
+          <label><input type="radio" name="cvSz" value="14" checked> 中</label>
+          <label><input type="radio" name="cvSz" value="20"> 大</label></div>
+        <div class="row"><button id="cvFill">差替一覧を入れ直す</button></div>
+      </div>
+      <div>
+        <div id="cvWrap"><canvas id="cvPage"></canvas><img id="cvBox" alt="記入内容"></div>
+        <p class="muted" style="margin:6px 0 0">赤い枠をドラッグして記入位置を決めます。表示は出力PDFの1ページ目です。</p>
+      </div>
+    </div>
+  </div>
   <div class="go-row">
     <button class="go" id="bRun">差し替えを実行してPDFを保存</button>
     <button id="bCopy">差替一覧をコピー</button>
@@ -466,6 +497,7 @@ function render(){
   $('bRun').disabled=bad||(!nRep&&!nAdd);$('runMsg').textContent=bad?'重複を解消すると実行できます。':(!nRep&&!nAdd)?'差し替える図面がありません。':'';
   ['sPairs','sOld','sOut'].forEach(id=>$(id).hidden=false);
   S.seq=seq;S.rows=rows;
+  coverRefresh();
 }
 $('pairs').addEventListener('change',e=>{const s=e.target.closest('select[data-n]');if(!s)return;S.over[+s.dataset.n]=s.value;render()});
 $('og').addEventListener('change',e=>{const t=e.target.closest('input[data-o]');if(!t)return;const p=S.oldPages[+t.dataset.o];p.no=norm(t.value)||'';p.src=p.no===p.read?p.src:'手入力';render()});
@@ -548,6 +580,70 @@ document.addEventListener('click',e=>{const b=e.target.closest('button[data-pick
 
 // ---------- 実行 ----------
 function stamp(){const d=new Date();return d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0')}
+// ---------- 表紙への記入 ----------
+const CV={x:null,y:null,dirty:false,key:'',img:null,wPt:0,hPt:0,pageW:0,pageH:0};
+(function(){const d=new Date();$('cvDate').value=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')})();
+function autoText(){return S.seq.filter(s=>s.kind!=='old').map(s=>{const t=s.p.title?'　'+s.p.title:'';return (s.p.no||'図番なし')+t+'　'+(s.kind==='rep'?'差替':'追加')}).join('\n')}
+function dateStr(){const v=$('cvDate').value;if(!v)return '';const[y,m,d]=v.split('-').map(Number);return y+'年'+m+'月'+d+'日'}
+function stampLines(){const L=[];const d=dateStr();if(d)L.push(d);$('cvText').value.split(/\r?\n/).forEach(l=>{if(l.trim())L.push(l.replace(/\s+$/,''))});return L}
+const FONT='"Yu Gothic","YuGothic","Meiryo","Hiragino Sans","Noto Sans JP",sans-serif';
+function makeStamp(){ // 赤字・白地・赤枠の画像（単位：pt×4px）
+  const L=stampLines();if(!L.length)return null;
+  const fs=+document.querySelector('input[name=cvSz]:checked').value,k=4,pad=fs*.6,lh=fs*1.45;
+  const c=document.createElement('canvas'),x=c.getContext('2d');x.font=`bold ${fs*k}px ${FONT}`;
+  const w=Math.max(...L.map(l=>x.measureText(l).width))/k+pad*2,h=L.length*lh+pad*2-(lh-fs)*.6;
+  c.width=Math.ceil(w*k);c.height=Math.ceil(h*k);
+  x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+  x.strokeStyle='#d2361b';x.lineWidth=Math.max(1,fs*.09)*k;x.strokeRect(x.lineWidth/2,x.lineWidth/2,c.width-x.lineWidth,c.height-x.lineWidth);
+  x.fillStyle='#d2361b';x.font=`bold ${fs*k}px ${FONT}`;x.textBaseline='top';
+  L.forEach((l,i)=>x.fillText(l,pad*k,(pad+i*lh)*k));
+  return{canvas:c,wPt:w,hPt:h};
+}
+async function coverRefresh(){
+  if(!S.seq||!S.seq.length)return;
+  if(!CV.dirty)$('cvText').value=autoText();
+  const s0=S.seq[0];const doc=s0.kind==='old'?S.oldDoc:S.newDoc;const key=(s0.kind==='old'?'o':'n')+s0.p.i;
+  if(key!==CV.key){CV.key=key;
+    const pg=await doc.pdf.getPage(s0.p.i+1);const v1=pg.getViewport({scale:1});
+    // 差し替え（旧サイズに合わせる）時は旧ページの大きさで出力される
+    CV.pageW=v1.width;CV.pageH=v1.height;
+    const cv=$('cvPage');const sc=900/v1.width;const vp=pg.getViewport({scale:sc});cv.width=vp.width;cv.height=vp.height;
+    const x=cv.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,cv.width,cv.height);await pg.render({canvasContext:x,viewport:vp}).promise;
+  }
+  coverStamp();
+}
+function coverStamp(){
+  const st=makeStamp(),b=$('cvBox');CV.img=st;
+  if(!st||!$('cvOn').checked){b.style.display='none';return}
+  const s0=S.seq[0];const fitRep=s0.kind==='rep'&&document.querySelector('input[name=size]:checked').value==='fit';
+  // 1ページ目が差し替えでサイズを合わせる場合は旧ページ基準
+  let W=CV.pageW,H=CV.pageH;if(fitRep){const o=s0.old;const r=S.oldDoc;W=o.w;H=o.h}
+  CV.W=W;CV.H=H;const fw=st.wPt/W,fh=st.hPt/H;
+  if(CV.x===null){CV.x=Math.max(.01,1-fw-.04);CV.y=.04}
+  CV.x=Math.min(Math.max(0,CV.x),Math.max(0,1-fw));CV.y=Math.min(Math.max(0,CV.y),Math.max(0,1-fh));
+  b.src=st.canvas.toDataURL('image/png');Object.assign(b.style,{display:'block',left:CV.x*100+'%',top:CV.y*100+'%',width:fw*100+'%'});
+}
+['cvDate','cvOn'].forEach(id=>$(id).addEventListener('change',coverStamp));
+$('cvText').addEventListener('input',()=>{CV.dirty=true;coverStamp()});
+document.querySelectorAll('input[name=cvSz]').forEach(r=>r.addEventListener('change',coverStamp));
+document.querySelectorAll('input[name=size]').forEach(r=>r.addEventListener('change',()=>{if(S.seq)coverStamp()}));
+$('cvFill').addEventListener('click',()=>{CV.dirty=false;$('cvText').value=autoText();coverStamp()});
+{let drag=null;const b=$('cvBox');
+  b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);const r=$('cvWrap').getBoundingClientRect();drag={sx:e.clientX,sy:e.clientY,x:CV.x,y:CV.y,w:r.width,h:r.height}});
+  b.addEventListener('pointermove',e=>{if(!drag)return;CV.x=drag.x+(e.clientX-drag.sx)/drag.w;CV.y=drag.y+(e.clientY-drag.sy)/drag.h;
+    const fw=CV.img.wPt/CV.W,fh=CV.img.hPt/CV.H;CV.x=Math.min(Math.max(0,CV.x),Math.max(0,1-fw));CV.y=Math.min(Math.max(0,CV.y),Math.max(0,1-fh));
+    b.style.left=CV.x*100+'%';b.style.top=CV.y*100+'%'});
+  b.addEventListener('pointerup',()=>drag=null);}
+async function drawCover(out){ // 出力PDFの1ページ目に記入画像を貼る（ページの回転にも対応）
+  const st=makeStamp();if(!st||!$('cvOn').checked)return false;
+  const blob=await new Promise(r=>st.canvas.toBlob(r,'image/png'));const png=await out.embedPng(await blob.arrayBuffer());
+  const pg=out.getPage(0);const rot=((pg.getRotation().angle%360)+360)%360;const mb=pg.getMediaBox();
+  const Wd=rot%180?mb.height:mb.width,Hd=rot%180?mb.width:mb.height;
+  const w=st.wPt,h=st.hPt,dx=CV.x*Wd,dy=CV.y*Hd;let x,y;
+  if(rot===90){x=dy+h;y=dx}else if(rot===180){x=Wd-dx;y=dy+h}else if(rot===270){x=Hd-(dy+h);y=Wd-dx}else{x=dx;y=Hd-dy-h}
+  pg.drawImage(png,{x:mb.x+x,y:mb.y+y,width:w,height:h,rotate:PDFLib.degrees(rot)});
+  return true;
+}
 function logText(){return S.seq.map((s,k)=>s.kind==='rep'?`${k+1}p ${s.p.no}　差替（旧 ${s.old.i+1}p → 新 ${srcLabel(s.p.i)}）`:s.kind==='add'?`${k+1}p ${s.p.no||'図番なし'}　追加（新 ${srcLabel(s.p.i)}）`:null).filter(Boolean).join('\n')}
 async function savePdf(bytes,name){
   const blob=new Blob([bytes],{type:'application/pdf'});
@@ -573,6 +669,7 @@ $('bRun').addEventListener('click',async()=>{
       const em=await out.embedPage(srcPg);const k=Math.min(W/em.width,H/em.height);
       const pg=out.addPage([W,H]);pg.drawPage(em,{x:(W-em.width*k)/2,y:(H-em.height*k)/2,width:em.width*k,height:em.height*k});
     }
+    const cov=await drawCover(out);
     const bytes=await out.save();
     const base=S.old.name.replace(/\.pdf$/i,'').replace(/^旧_?/,'');
     const name=base+'_差替済_'+stamp()+'.pdf';
