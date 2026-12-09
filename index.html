@@ -461,25 +461,38 @@ function plan(){
     const ref=seq[Math.min(at,seq.length-1)]||seq[seq.length-1];
     seq.splice(at,0,{kind:'add',p:r.np,ref:ref&&(ref.kind==='old'?ref.p:ref.old||null)});
   }
+  // 位置を指定した追加：選んだ旧ページの後ろ（-1 は先頭）。同じ位置に複数あれば新図面の順に並べる
+  rows.filter(r=>/^after:-?\d+$/.test(r.target)).sort((a,b)=>a.np.i-b.np.i).forEach(r=>{
+    const ai=+r.target.slice(6);let at=0,ref=S.oldPages[0];
+    if(ai>=0){const k=seq.findIndex(s=>(s.kind==='old'&&s.p.i===ai)||(s.kind==='rep'&&s.old.i===ai));at=k+1;ref=S.oldPages[ai]}
+    while(seq[at]&&seq[at].kind==='add'&&seq[at].anchor===ai)at++;
+    seq.splice(at,0,{kind:'add',p:r.np,anchor:ai,ref});
+  });
   return{rows,seq};
 }
 function thBtn(p,side,cls){return p?`<button class="th ${cls||''}" data-side="${side}" data-i="${p.i}" aria-label="拡大表示"><img src="${p.img}" alt=""></button>`:`<div class="th none">なし</div>`}
 function srcLabel(i){const s=S.newDoc&&S.newDoc.src&&S.newDoc.src[i];return s&&S.newDoc.multi?s.name.replace(/\.pdf$/i,'')+' '+s.p+'p':(i+1)+'p'}
+function posText(r,seq){if(!(r.target==='add'||r.target.startsWith('after:')))return '';
+  const k=seq.findIndex(s=>s.kind==='add'&&s.p===r.np);if(k<0)return '：入れない設定です';
+  const prev=seq[k-1];return '：出力 '+(k+1)+'ページ目に入ります'+(prev?'（'+esc(prev.p.no||'図番なし')+' の後ろ）':'（先頭）')}
 function render(){
   if(!S.analyzed)return;
   const{rows,seq}=plan();
-  const opts=S.oldPages.map(p=>`<option value="${p.i}">旧 ${p.i+1}p　${esc(p.no||'図番なし')}</option>`).join('');
+  const opts='<optgroup label="差し替える旧ページ">'+S.oldPages.map(p=>`<option value="${p.i}">旧 ${p.i+1}p　${esc(p.no||'図番なし')} と差し替え</option>`).join('')+'</optgroup>'
+    +'<optgroup label="追加（差し替えない）"><option value="add">追加：図番順の位置に自動で入れる</option><option value="after:-1">追加：先頭（1ページ目の前）に入れる</option>'
+    +S.oldPages.map(p=>`<option value="after:${p.i}">追加：旧 ${p.i+1}p　${esc(p.no||'図番なし')} の後ろに入れる</option>`).join('')+'</optgroup>'
+    +'<option value="skip">入れない</option>';
   $('pairs').innerHTML=rows.map(r=>{
     const op=/^\d+$/.test(r.target)?S.oldPages[+r.target]:null;
-    const b=op?(r.clash?'<span class="badge b-skip">重複</span>':'<span class="badge b-rep">差替</span>'):r.target==='add'?'<span class="badge b-add">追加</span>':'<span class="badge b-skip">入れない</span>';
+    const b=op?(r.clash?'<span class="badge b-skip">重複</span>':'<span class="badge b-rep">差替</span>'):(r.target==='add'||r.target.startsWith('after:'))?'<span class="badge b-add">追加</span>':'<span class="badge b-skip">入れない</span>';
     const warn=r.clash?'<p class="wmsg">同じ旧ページに複数の新図面が割り当てられています。どちらかを変更してください。</p>':r.dup?'<p class="wmsg">旧図面に同じ図番が複数あります。差し替え先が正しいか確認してください。</p>':(!r.np.no?'<p class="wmsg">新図面の図番が読めませんでした。差し替え先を手動で選んでください。</p>':'');
     return `<div class="pair${warn?' warn':''}">
       ${thBtn(r.np,'new')}
       <div><div class="no">${esc(r.np.no||'図番なし')}</div><div class="tt">新 ${esc(srcLabel(r.np.i))} ${esc(r.np.title||'')}</div></div>
       <div class="arw" aria-hidden="true">→</div>
       ${thBtn(op,'old')}
-      <div><select data-n="${r.np.i}" aria-label="差し替え先">${opts}<option value="add">追加（差し替えない）</option><option value="skip">入れない</option></select>
-        <div class="tt">${r.how}${op?'：旧 '+(op.i+1)+'p '+esc(op.no):''}</div></div>
+      <div><select data-n="${r.np.i}" aria-label="差し替え先・挿入位置">${opts}</select>
+        <div class="tt">${r.how}${op?'：旧 '+(op.i+1)+'p '+esc(op.no):''}${posText(r,seq)}</div></div>
       ${b}${warn}</div>`}).join('');
   rows.forEach(r=>{const s=$('pairs').querySelector(`select[data-n="${r.np.i}"]`);s.value=r.target});
   const nRep=seq.filter(s=>s.kind==='rep').length,nAdd=seq.filter(s=>s.kind==='add').length;
