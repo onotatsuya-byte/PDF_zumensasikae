@@ -14,6 +14,7 @@
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#15191c);--ink:light-dark(#1b2228,#e6e9eb);--sub:light-dark(#5d6870,#9aa5ad);--line:light-dark(#d5dade,#323a40);--pane:light-dark(#f4f6f7,#1d2327);--red:light-dark(#d2361b,#ff6a4d);--ok:light-dark(#1f6f4a,#5fd39a);--warn:light-dark(#a15c00,#f2b14c)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
 .band{padding:clamp(20px,3vw,40px) max(4vw,16px);max-width:1240px;margin:0 auto}
 h1{font-size:clamp(26px,4vw,36px);line-height:1.1;margin:0 0 6px}
@@ -40,6 +41,11 @@ label.drop.over{border-color:var(--red)}
 label.drop b{display:block;font-size:17px}
 label.drop input{position:absolute;opacity:0;width:1px;height:1px}
 .fname{display:block;margin-top:6px;font-size:14px;overflow-wrap:anywhere}
+.flist{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+.flist li{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:6px;padding:4px 4px 4px 10px;font-size:14px;background:var(--bg)}
+.flist li span{flex:1;overflow-wrap:anywhere}
+.flist li small{color:var(--sub);white-space:nowrap}
+.flist button{min-height:36px;min-width:44px;padding:0 10px;font-size:14px}
 details.opt{margin-top:14px;border:1px solid var(--line);border-radius:8px;padding:10px 14px}
 details.opt summary{cursor:pointer;font-weight:700;min-height:28px}
 .optg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:10px}
@@ -57,8 +63,10 @@ details.opt summary{cursor:pointer;font-weight:700;min-height:28px}
   <h1>図面差し替えツール</h1>
   <p>旧図面（一式）の中から、新図面と<strong>同じ図面番号</strong>のページを自動で探して差し替えます。照合結果をサムネイルで確認し、「差し替えを実行」を押すまでPDFは作りません。ファイルはこのブラウザ内だけで処理されます。</p>
   <div class="files">
-    <label class="drop" id="dOld"><b>① 旧図面（一式）PDF</b><span class="muted">ここにドロップ、またはクリックして選択</span><span class="fname" id="nOld"></span><input type="file" id="fOld" accept="application/pdf,.pdf"></label>
-    <label class="drop" id="dNew"><b>② 新図面（差し替える分）PDF</b><span class="muted">ここにドロップ、またはクリックして選択</span><span class="fname" id="nNew"></span><input type="file" id="fNew" accept="application/pdf,.pdf"></label>
+    <div><label class="drop" id="dOld"><b>① 旧図面（一式）PDF</b><span class="muted">ここにドロップ、またはクリックして選択</span><span class="fname" id="nOld"></span><input type="file" id="fOld" accept="application/pdf,.pdf"></label>
+    <ul class="flist" id="lOld"></ul></div>
+    <div><label class="drop" id="dNew"><b>② 新図面（差し替える分）PDF　複数可</b><span class="muted">ここにドロップ、またはクリックして選択（Ctrlキーを押しながら複数選択できます）</span><span class="fname" id="nNew"></span><input type="file" id="fNew" accept="application/pdf,.pdf" multiple></label>
+    <ul class="flist" id="lNew"></ul></div>
   </div>
   <details class="opt">
     <summary>設定（用紙サイズ・追加図面・図番の読取位置）</summary>
@@ -70,10 +78,10 @@ details.opt summary{cursor:pointer;font-weight:700;min-height:28px}
         <label><input type="radio" name="add" value="order" checked> 図番順の位置に挿入</label>
         <label><input type="radio" name="add" value="end"> 最後に追加</label>
         <label><input type="radio" name="add" value="skip"> 入れない</label></fieldset>
-      <fieldset><legend>図番の読取位置（右下の図枠・ページに対する%）</legend>
+      <fieldset><legend>図番の読取位置（右下の隅・ページに対する%）</legend>
         <label>左端 <input type="number" id="rx" value="93" min="50" max="99"> %</label>
         <label>上端 <input type="number" id="ry" value="95" min="50" max="99"> %</label>
-        <span class="muted">変更後は「照合をやり直す」</span></fieldset>
+        <span class="muted">右下の隅で読めないときは「図面番号」欄も自動で試します。変更後は「照合をやり直す」</span></fieldset>
     </div>
   </details>
   <div class="run">
@@ -97,11 +105,17 @@ details.opt summary{cursor:pointer;font-weight:700;min-height:28px}
 .badge{display:inline-block;padding:4px 10px;border-radius:99px;font-size:14px;font-weight:700;white-space:nowrap;text-align:center}
 .b-rep{background:var(--red);color:#fff}.b-add{background:var(--ok);color:#fff}.b-skip{background:var(--pane);color:var(--sub);border:1px solid var(--line)}
 .wmsg{grid-column:1/-1;color:var(--warn);font-size:14px;margin:0}
+.miss{border:2px solid var(--warn);border-radius:8px;padding:12px 14px;margin:0 0 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.miss p{margin:0;flex:1 1 320px}
+.rng{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 14px}
+.rng button{min-height:40px;font-size:15px}
 @media(max-width:860px){.pair{grid-template-columns:110px minmax(0,1fr)}.th{width:110px}.arw{display:none}.pair .badge{justify-self:start}}
 </style>
 <section class="band" id="sPairs" hidden>
   <h2>照合結果 <small id="pairSum"></small></h2>
   <p class="muted" style="margin-top:-6px">サムネイルを押すと新旧を並べて拡大表示します。違っていれば右の選択欄で差し替え先を変えられます。</p>
+  <div class="miss" id="miss" hidden></div>
+  <div class="rng"><span class="muted">図番の位置が違う図枠のとき：</span><button data-pick="old">旧図面の読取範囲を指定</button><button data-pick="nw">新図面の読取範囲を指定</button></div>
   <div class="pairs" id="pairs"></div>
 </section>
 
@@ -151,6 +165,32 @@ details.old summary{cursor:pointer;font-weight:700;font-size:18px;min-height:32p
 #modal canvas{width:100%;height:auto;display:block}
 @media(max-width:700px){#modal .mb{grid-template-columns:minmax(0,1fr)}}
 </style>
+<style>
+#pick{position:fixed;inset:0;background:rgba(0,0,0,.75);display:none;z-index:10;padding:14px;flex-direction:column;gap:8px}
+#pick.on{display:flex}
+#pick .ph{display:flex;gap:8px;align-items:center;flex-wrap:wrap;color:#fff}
+#pick .ph strong{flex:1 1 200px;font-size:17px}
+#pick button,#modal .mh button{background:#fff;color:#1b2228;border:1px solid #fff;font-weight:700}
+#pick button.go{background:#d2361b;border-color:#d2361b;color:#fff}
+#pick button:disabled{opacity:1;background:#6b7378;border-color:#6b7378;color:#d7dbde}
+#pick .ph button{min-height:40px}
+#pick .pm{color:#fff;margin:0;font-size:14px}
+#pick .pb{flex:1;overflow:auto;background:#555;border-radius:4px;display:flex;justify-content:center;align-items:flex-start}
+#pkWrap{position:relative;touch-action:none;cursor:crosshair;user-select:none;max-width:100%}
+#pkCv{display:block;max-width:100%;height:auto;background:#fff}
+#pkRect{position:absolute;border:3px solid #ff3b1f;background:rgba(255,59,31,.15);display:none;pointer-events:none}
+#pick .pf{display:flex;gap:10px;align-items:center;flex-wrap:wrap;color:#fff}
+#pkRes{flex:1 1 240px;font-size:15px}
+</style>
+<div id="pick" role="dialog" aria-modal="true" aria-label="図番の読取範囲を指定">
+  <div class="ph"><strong id="pkTitle"></strong>
+    <button id="pkPrev">◀ 前のページ</button><span id="pkPage"></span><button id="pkNext">次のページ ▶</button>
+    <button id="pkZoom">全体を表示</button></div>
+  <p class="pm">図番（例：S-101）をマウスで囲んでください。少し余白を含めて囲むと確実です。囲んだ範囲で全ページを読み直します。</p>
+  <div class="pb"><div id="pkWrap"><canvas id="pkCv"></canvas><div id="pkRect"></div></div></div>
+  <div class="pf"><span id="pkRes">まだ範囲が指定されていません。</span><button id="pkCancel">キャンセル</button><button class="go" id="pkOk" disabled>この範囲で全ページを読み直す</button></div>
+</div>
+
 <div id="modal" role="dialog" aria-modal="true" aria-label="拡大表示">
   <div class="mh"><strong id="mTitle"></strong><button id="mClose">閉じる（Esc）</button></div>
   <div class="mb" id="mBody"></div>
@@ -164,52 +204,104 @@ details.old summary{cursor:pointer;font-weight:700;font-size:18px;min-height:32p
 const LIB={pdfWorker:"https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js",
   tWorker:"https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js",
   tCore:"https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1",
-  tLangCdn:"https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int"};
+  tLangCdn:"https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int",
+  cmapCdn:"https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/"};
 pdfjsLib.GlobalWorkerOptions.workerSrc=LIB.pdfWorker;
 const $=id=>document.getElementById(id);
-const S={old:null,nw:null,oldPages:[],newPages:[],over:{},analyzed:false};
+const S={old:null,nw:null,oldPages:[],newPages:[],over:{},analyzed:false,custom:{old:null,nw:null}};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const status=t=>$('status').textContent=t;
 const prog=f=>$('pg').style.width=Math.round(f*100)+'%';
 
 // ---------- ファイル選択 ----------
-function bindDrop(lbl,inp,key,nm){
-  const set=f=>{if(!f)return;if(!/\.pdf$/i.test(f.name)&&f.type!=='application/pdf'){status('PDFを選んでください：'+f.name);return}
-    S[key]={file:f,name:f.name};$(nm).textContent=f.name+'（'+(f.size/1048576).toFixed(1)+' MB）';$(lbl).classList.add('has');
-    S.analyzed=false;$('bAnalyze').textContent='図番を読み取って照合';$('bAnalyze').disabled=!(S.old&&S.nw);
-    if(S.old&&S.nw)status('「図番を読み取って照合」を押してください。');};
-  $(inp).addEventListener('change',e=>set(e.target.files[0]));
+const isPdf=f=>/\.pdf$/i.test(f.name)||f.type==='application/pdf';
+function bindDrop(lbl,inp,key,nm,multi){
+  const set=list=>{list=[...(list||[])];if(!list.length)return;
+    const bad=list.filter(f=>!isPdf(f));if(bad.length){status('PDFを選んでください：'+bad.map(f=>f.name).join('、'));return}
+    // 新図面は選ぶたびに追加（同じファイルは重複させない）、旧図面は置き換え
+    let cur=multi&&S[key]?S[key].files:[];
+    for(const f of (multi?list:list.slice(0,1)))if(!cur.some(c=>c.name===f.name&&c.size===f.size))cur=[...cur,f];
+    if(!multi)cur=list.slice(0,1);
+    setFiles(key,cur);};
+  $(inp).addEventListener('change',e=>set(e.target.files));
   const d=$(lbl);
   d.addEventListener('dragover',e=>{e.preventDefault();d.classList.add('over')});
   d.addEventListener('dragleave',()=>d.classList.remove('over'));
-  d.addEventListener('drop',e=>{e.preventDefault();d.classList.remove('over');set(e.dataTransfer.files[0])});
+  d.addEventListener('drop',e=>{e.preventDefault();d.classList.remove('over');set(e.dataTransfer.files)});
 }
-bindDrop('dOld','fOld','old','nOld');bindDrop('dNew','fNew','nw','nNew');
+const FK={old:{lbl:'dOld',nm:'nOld',ls:'lOld',inp:'fOld'},nw:{lbl:'dNew',nm:'nNew',ls:'lNew',inp:'fNew'}};
+function setFiles(key,files){
+  const k=FK[key];files=[...files].sort((a,b)=>a.name.localeCompare(b.name,'ja',{numeric:true}));
+  S[key]=files.length?{files,file:files[0],name:files[0].name}:null;S.custom[key]=null;$(k.inp).value='';
+  const mb=files.reduce((a,f)=>a+f.size,0)/1048576;
+  $(k.nm).textContent=files.length?(files.length>1?files.length+'ファイル（計'+mb.toFixed(1)+' MB）':'1ファイル（'+mb.toFixed(1)+' MB）')+(key==='nw'?'　続けて追加もできます':''):'';
+  $(k.lbl).classList.toggle('has',!!files.length);
+  $(k.ls).innerHTML=files.map((f,i)=>`<li><span>${esc(f.name)}</span><small>${(f.size/1048576).toFixed(1)} MB</small><button data-rm="${key}" data-i="${i}" aria-label="${esc(f.name)}を外す">× 外す</button></li>`).join('');
+  // ファイルが変わったら照合結果は作り直し
+  if(S.analyzed){S.analyzed=false;['sPairs','sOld','sOut'].forEach(id=>$(id).hidden=true)}
+  $('bAnalyze').textContent='図番を読み取って照合';$('bAnalyze').disabled=!(S.old&&S.nw);
+  status(S.old&&S.nw?'「図番を読み取って照合」を押してください。':'2つのPDFを選んでください。');
+}
+document.addEventListener('click',e=>{const b=e.target.closest('button[data-rm]');if(!b)return;
+  const key=b.dataset.rm;const files=[...S[key].files];files.splice(+b.dataset.i,1);setFiles(key,files)});
+bindDrop('dOld','fOld','old','nOld',false);bindDrop('dNew','fNew','nw','nNew',true);
 
 // ---------- 図番の正規化 ----------
-const HY=/[‐‑‒–—―−ーｰ－]/g;
+const HY=/[‐‑‒–—―−ーｰ－─━﹣⁃]/g;
 function z2h(s){return s.replace(/[Ａ-Ｚａ-ｚ０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0))}
 function norm(s){
   if(!s)return '';s=z2h(String(s)).toUpperCase().replace(HY,'-').replace(/\s+/g,'');
-  let m=s.match(/([A-Z]{1,3})-([0-9O]{1,4})(?![0-9])/)||s.match(/^([A-Z]{1,3})([0-9]{1,4})$/);
+  let m=s.match(/([A-Z]{1,3})-([0-9O]{1,4}(?:-[0-9]{1,3}){0,2})(?![0-9])/)||s.match(/^([A-Z]{1,3})([0-9]{1,4}(?:-[0-9]{1,3}){0,2})$/);
   return m?m[1]+'-'+m[2].replace(/O/g,'0'):'';
 }
-function keyCmp(a,b){const[pa,na]=a.split('-'),[pb,nb]=b.split('-');
-  if(pa!==pb)return pa<pb?-1:1;return (parseInt(na,10)-parseInt(nb,10))||(na.length-nb.length)}
+function keyCmp(a,b){const A=a.split('-'),B=b.split('-');
+  if(A[0]!==B[0])return A[0]<B[0]?-1:1;
+  for(let i=1;i<Math.max(A.length,B.length);i++){if(A[i]===undefined)return -1;if(B[i]===undefined)return 1;
+    const d=(parseInt(A[i],10)-parseInt(B[i],10))||(A[i].length-B[i].length);if(d)return d}
+  return 0}
+const NUM='([0-9O]{1,4}(?:[ \\t\\u3000]*-[ \\t\\u3000]*[0-9]{1,3}){0,2})'; // 枝番は同じ行の中だけ
+const fixNum=n=>n.replace(/\s+/g,'').replace(/O/g,'0');
+const RX_STRICT=new RegExp('(?:^|[^A-Z0-9])([A-Z0-9]{1,3})\\s*-\\s*'+NUM+'(?![0-9])','g');
+const RX_LOOSE=new RegExp('^[^A-Z0-9]*([A-Z]{1,3})\\s*-?\\s*'+NUM+'[^A-Z0-9]*$');
 
 // ---------- PDF読込・解析 ----------
-async function loadDoc(f){const buf=await f.arrayBuffer();return{buf,pdf:await pdfjsLib.getDocument({data:new Uint8Array(buf.slice(0))}).promise}}
+// 日本語フォント用の対応表（CMap）。同梱の cmaps.json から読む（無ければCDNから1つずつ）
+let cmapP=null;
+function cmapStore(){return cmapP||(cmapP=fetch(new URL('cmaps.json',location.href)).then(r=>{if(!r.ok)throw 0;return r.json()}).catch(()=>null))}
+class CMapFactory{constructor(){}
+  async fetch({name}){const m=await cmapStore();
+    if(m&&m[name]){const s=atob(m[name]),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return{cMapData:u,compressionType:1}}
+    const r=await fetch(LIB.cmapCdn+name+'.bcmap');if(!r.ok)throw new Error('CMap '+name+' を読み込めません');return{cMapData:new Uint8Array(await r.arrayBuffer()),compressionType:1}}}
+async function loadMany(files){
+  if(files.length===1){const d=await loadDoc(files[0]);d.src=Array.from({length:d.pdf.numPages},(_,i)=>({name:files[0].name,p:i+1}));d.multi=false;return d}
+  const{PDFDocument}=PDFLib;const out=await PDFDocument.create();const src=[];
+  for(const f of files){status('新図面をまとめています：'+f.name);
+    const d=await PDFDocument.load(await f.arrayBuffer(),{ignoreEncryption:true});
+    const pg=await out.copyPages(d,d.getPageIndices());pg.forEach((p,i)=>{out.addPage(p);src.push({name:f.name,p:i+1})})}
+  const bytes=await out.save();const buf=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
+  return{buf,pdf:await pdfjsLib.getDocument({data:new Uint8Array(buf.slice(0)),CMapReaderFactory:CMapFactory}).promise,src,multi:true};
+}
+async function loadDoc(f){const buf=await f.arrayBuffer();return{buf,pdf:await pdfjsLib.getDocument({data:new Uint8Array(buf.slice(0)),CMapReaderFactory:CMapFactory}).promise}}
 async function thumb(page,w){const v0=page.getViewport({scale:1});const vp=page.getViewport({scale:w/v0.width});
   const c=document.createElement('canvas');c.width=Math.ceil(vp.width);c.height=Math.ceil(vp.height);
   const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
   await page.render({canvasContext:x,viewport:vp}).promise;
   return new Promise(r=>c.toBlob(b=>r(URL.createObjectURL(b)),'image/jpeg',.8));}
 function region(){return{x:Math.min(99,Math.max(50,+$('rx').value||93))/100,y:Math.min(99,Math.max(50,+$('ry').value||95))/100}}
-async function textNo(page){
+async function textNo(page,doc){
   const vp=page.getViewport({scale:1});const tc=await page.getTextContent();
-  const items=tc.items.map(it=>{const[x,y]=vp.convertToViewportPoint(it.transform[4],it.transform[5]);return{s:(it.str||'').trim(),x:x/vp.width,y:y/vp.height}}).filter(i=>i.s&&i.x>.6&&i.y>.85);
+  const items=tc.items.map(it=>{const[x,y]=vp.convertToViewportPoint(it.transform[4],it.transform[5]);return{s:(it.str||'').trim(),x:x/vp.width,y:y/vp.height}}).filter(i=>i.s);
   let no='',title='';
-  for(const it of items){const n=norm(it.s);if(n&&/^[A-ZＡ-Ｚ]/.test(z2h(it.s).trim())&&(!no||it.x>.8))no=n}
+  // 図番欄の候補範囲の中だけを見る。「S」「-」「101」のように分かれた文字は同じ行でつなげる
+  const rs=regions(doc);const order=[...rs.keys()].sort((a,b)=>(doc.thit[b]||0)-(doc.thit[a]||0)||a-b);
+  for(const k of order){const[b0,b1,b2,b3]=rs[k].b;
+    const inb=items.filter(i=>i.x>=b0-.005&&i.x<=b2&&i.y>=b1&&i.y<=b3+.01);
+    const lines=[];inb.sort((a,b)=>a.y-b.y).forEach(it=>{const l=lines.find(l=>Math.abs(l.y-it.y)<.006);l?l.a.push(it):lines.push({y:it.y,a:[it]})});
+    for(const l of lines){const s=z2h(l.a.sort((a,b)=>a.x-b.x).map(i=>i.s).join('')).toUpperCase().replace(HY,'-');
+      const m=[...s.matchAll(RX_STRICT)].filter(m=>/^[A-Z]+$/.test(m[1])).pop();if(m){no=m[1]+'-'+fixNum(m[2]);continue}
+      if(rs[k].loose){const q=s.match(RX_LOOSE);if(q)no=q[1]+'-'+fixNum(q[2])}}
+    if(no){doc.thit[k]=(doc.thit[k]||0)+1;break}
+  }
   const t=items.find(i=>/^title$/i.test(i.s));
   if(t){const c=items.filter(i=>i!==t&&Math.abs(i.y-t.y)<.012&&i.x>t.x).sort((a,b)=>a.x-b.x)[0];if(c)title=c.s.replace(/\s+/g,' ')}
   return{no,title};
@@ -225,46 +317,80 @@ self.fetch=async(u,...a)=>{if(String(u).indexOf('eng.traineddata')>=0){try{if(!_
 importScripts(${JSON.stringify(LIB.tWorker)});`;
   const wurl=URL.createObjectURL(new Blob([src],{type:'text/javascript'}));
   tw=await Tesseract.createWorker('eng',1,{workerPath:wurl,workerBlobURL:false,corePath:LIB.tCore,langPath:LIB.tLangCdn,cacheMethod:'none'});
-  await tw.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-',tessedit_pageseg_mode:'7'});
+  await tw.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789- ',preserve_interword_spaces:'1'});
   return tw;
 }
-async function ocrNo(page){
-  const r=region(),sc=3,v=page.getViewport({scale:sc});
-  const x0=Math.floor(v.width*r.x),y0=Math.floor(v.height*r.y),w=Math.ceil(v.width-x0),h=Math.ceil(v.height*.995-y0);
-  const c=document.createElement('canvas');c.width=w;c.height=Math.max(10,h);
-  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,c.height);
+// 図番の読取位置の候補（ページに対する割合 x0,y0,x1,y1）。図枠の形が案件で違うため順に試す
+function regions(doc){const r=region();
+  if(doc&&doc.custom){const c={name:'指定範囲',b:doc.custom,psm:'6,11,7',loose:true};if(doc.only)return[c];return[c,...baseRegions(r)]}
+  return baseRegions(r)}
+function baseRegions(r){return[
+  {name:'右下の隅',b:[r.x,r.y,1,.995],psm:'7'},
+  {name:'図面番号欄',b:[.88,.91,.965,.965],psm:'6'},
+  {name:'図面番号欄（広め）',b:[.86,.90,.975,.975],psm:'6'}]}
+async function ocrBox(page,rg){
+  const[a,b,c2,d]=rg.b;const v1=page.getViewport({scale:1});
+  // 切り出し幅が600px以上になるよう拡大（最大10倍）
+  const sc=Math.min(10,Math.max(3400/v1.width,600/(v1.width*(c2-a)))),v=page.getViewport({scale:sc});const x0=Math.floor(v.width*a),y0=Math.floor(v.height*b),w=Math.ceil(v.width*c2-x0),h=Math.ceil(v.height*d-y0);
+  const c=document.createElement('canvas');c.width=Math.max(10,w);c.height=Math.max(10,h);
+  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
   await page.render({canvasContext:x,viewport:page.getViewport({scale:sc,offsetX:-x0,offsetY:-y0})}).promise;
-  const wk=await ocrWorker();const res=await wk.recognize(c);
-  return ocrNorm(res.data.text);
+  // 白黒に二値化（薄いスキャン文字をはっきりさせる）
+  const im=x.getImageData(0,0,c.width,c.height),px=im.data;let sum=0;
+  for(let i=0;i<px.length;i+=4){const g=px[i]*.3+px[i+1]*.59+px[i+2]*.11;px[i]=g;sum+=g}
+  const th=Math.min(200,sum/(px.length/4)*.8);
+  for(let i=0;i<px.length;i+=4){const g=px[i]<th?0:255;px[i]=px[i+1]=px[i+2]=g}
+  x.putImageData(im,0,0);
+  const wk=await ocrWorker();let out='';
+  for(const psm of rg.psm.split(',')){await wk.setParameters({tessedit_pageseg_mode:psm});const t=(await wk.recognize(c)).data.text;out+=t+'\n';if(ocrNorm(t,rg.loose))break}
+  return out;
 }
-// OCRは頭文字の S を 5、B を 8 などと読み違えるため補正（最後に出てくる「記号-番号」を採用）
+async function ocrNo(page,doc){
+  const rs=regions(doc);const order=[...rs.keys()].sort((a,b)=>(doc.hit[b]||0)-(doc.hit[a]||0)||a-b);
+  let part='';
+  for(const k of order){const t=await ocrBox(page,rs[k]);const n=ocrNorm(t,rs[k].loose);
+    if(n){doc.hit[k]=(doc.hit[k]||0)+1;return{no:n}}
+    if(!part){const m=String(t).replace(HY,'-').match(/(?:^|\s)- *([0-9]{2,4})(?![0-9])/);if(m)part=m[1]}}
+  return{no:'',part};
+}
+// OCRは頭文字の S を 5、B を 8 などと読み違えるため補正。「S - 101」のような空白も許す
 const D2A={'0':'O','1':'I','2':'Z','5':'S','6':'G','8':'B'};
-function ocrNorm(t){
+function ocrNorm(t,loose){
   const s=String(t||'').toUpperCase().replace(HY,'-');
-  const ms=[...s.matchAll(/([A-Z0-9]{1,3})-([0-9O]{1,4})(?![0-9])/g)];
-  for(let k=ms.length-1;k>=0;k--){
-    const pre=ms[k][1].replace(/[0-9]/g,c=>D2A[c]||'#');
-    if(/^[A-Z]{1,3}$/.test(pre))return pre+'-'+ms[k][2].replace(/O/g,'0');
-  }
-  return '';
+  if(loose){ // 指定範囲：行が「A 03」「S 213」だけなら図番とみなす
+    for(const ln of s.split(/\n/).reverse()){const q=ln.match(RX_LOOSE);if(q&&fixNum(q[2]).split('-')[0].length>=2)return q[1]+'-'+fixNum(q[2])}}
+  // 数字だけの頭（日付「2026-11」など）は1桁（5→S など）のときだけ補正対象にする
+  const ms=[...s.matchAll(RX_STRICT)].filter(m=>/[A-Z]/.test(m[1])||m[1].length===1)
+    .map(m=>({pre:m[1].replace(/[0-9]/g,c=>D2A[c]||'#'),num:fixNum(m[2])})).filter(m=>/^[A-Z]{1,3}$/.test(m.pre));
+  const best=ms.filter(m=>m.num.split('-')[0].length>=2).pop()||ms.pop();
+  return best?best.pre+'-'+best.num:'';
 }
-async function analyzeDoc(doc,label,base,span){
-  const out=[];const n=doc.pdf.numPages;
+async function readNo(p,doc){
+  const t=await textNo(p,doc);let no=t.no,src=no?'文字':'',part='';
+  if(!no){try{const r=await ocrNo(p,doc);no=r.no;part=r.part||'';src=no?'OCR':'読めず'}catch(e){src='OCR不可';console.warn(e)}}
+  if(no&&doc.custom&&!doc.only)src+='（指定範囲）';
+  return{no,src,part,title:t.title};
+}
+async function analyzeDoc(doc,label,base,span,prev){
+  const out=[];const n=doc.pdf.numPages;doc.hit={};doc.thit={};
   for(let i=1;i<=n;i++){
     status(label+' '+i+' / '+n+' ページを読取中…');
     const p=await doc.pdf.getPage(i);const vp=p.getViewport({scale:1});
-    const t=await textNo(p);let no=t.no,src=no?'文字':'';
-    if(!no){try{no=await ocrNo(p);src=no?'OCR':'読めず'}catch(e){src='OCR不可';console.warn(e)}}
-    out.push({i:i-1,no,read:no,src,title:t.title,w:vp.width,h:vp.height,img:await thumb(p,300)});
+    const{no,src,part,title}=await readNo(p,doc);
+    out.push({i:i-1,no,read:no,src,part,title,w:vp.width,h:vp.height,img:prev&&prev[i-1]?prev[i-1].img:await thumb(p,300)});
     prog(base+span*i/n);
   }
+  // 頭文字が欠けて番号だけ読めたページは、このPDFで一番多い頭文字で補う
+  const cnt={};out.forEach(o=>{if(o.no){const pr=o.no.split('-')[0];cnt[pr]=(cnt[pr]||0)+1}});
+  const top=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0];
+  if(top)out.forEach(o=>{if(!o.no&&o.part){o.no=o.read=top+'-'+o.part;o.src='OCR推定'}});
   return out;
 }
 $('bAnalyze').addEventListener('click',async()=>{
   $('bAnalyze').disabled=true;S.over={};
   try{
     status('PDFを開いています…');prog(0);
-    S.oldDoc=await loadDoc(S.old.file);S.newDoc=await loadDoc(S.nw.file);
+    S.oldDoc=await loadDoc(S.old.file);S.newDoc=await loadMany(S.nw.files);S.oldDoc.custom=S.custom.old;S.newDoc.custom=S.custom.nw;
     S.newPages=await analyzeDoc(S.newDoc,'新図面',0,.15);
     S.oldPages=await analyzeDoc(S.oldDoc,'旧図面',.15,.85);
     S.analyzed=true;prog(1);
@@ -303,6 +429,7 @@ function plan(){
   return{rows,seq};
 }
 function thBtn(p,side,cls){return p?`<button class="th ${cls||''}" data-side="${side}" data-i="${p.i}" aria-label="拡大表示"><img src="${p.img}" alt=""></button>`:`<div class="th none">なし</div>`}
+function srcLabel(i){const s=S.newDoc&&S.newDoc.src&&S.newDoc.src[i];return s&&S.newDoc.multi?s.name.replace(/\.pdf$/i,'')+' '+s.p+'p':(i+1)+'p'}
 function render(){
   if(!S.analyzed)return;
   const{rows,seq}=plan();
@@ -313,7 +440,7 @@ function render(){
     const warn=r.clash?'<p class="wmsg">同じ旧ページに複数の新図面が割り当てられています。どちらかを変更してください。</p>':r.dup?'<p class="wmsg">旧図面に同じ図番が複数あります。差し替え先が正しいか確認してください。</p>':(!r.np.no?'<p class="wmsg">新図面の図番が読めませんでした。差し替え先を手動で選んでください。</p>':'');
     return `<div class="pair${warn?' warn':''}">
       ${thBtn(r.np,'new')}
-      <div><div class="no">${esc(r.np.no||'図番なし')}</div><div class="tt">新 ${r.np.i+1}p ${esc(r.np.title||'')}</div></div>
+      <div><div class="no">${esc(r.np.no||'図番なし')}</div><div class="tt">新 ${esc(srcLabel(r.np.i))} ${esc(r.np.title||'')}</div></div>
       <div class="arw" aria-hidden="true">→</div>
       ${thBtn(op,'old')}
       <div><select data-n="${r.np.i}" aria-label="差し替え先">${opts}<option value="add">追加（差し替えない）</option><option value="skip">入れない</option></select>
@@ -325,6 +452,11 @@ function render(){
   // 旧ページ一覧
   const hit=new Set(seq.filter(s=>s.kind==='rep').map(s=>s.old.i));
   $('og').innerHTML=S.oldPages.map(p=>`<div class="oc${hit.has(p.i)?' hit':''}">${thBtn(p,'old')}<div>${p.i+1}p <span class="src">${esc(p.src)}</span></div><input data-o="${p.i}" value="${esc(p.no)}" placeholder="図番なし" aria-label="旧${p.i+1}ページの図番"></div>`).join('');
+  const mo=S.oldPages.filter(p=>!p.no&&p.i>0).length,mn=S.newPages.filter(p=>!p.no).length;
+  if(mn||mo>Math.max(1,S.oldPages.length*.1)){$('miss').hidden=false;
+    $('miss').innerHTML='<p><b>図番が読めなかったページがあります</b>（'+(mn?'新図面 '+mn+'ページ':'')+(mn&&mo?'・':'')+(mo?'旧図面 '+mo+'ページ':'')+'）。図枠の形が違う可能性があります。図番の位置を囲んで指定すると、全ページを読み直します。</p>'+
+      (mn?'<button class="go" data-pick="nw">新図面の範囲を指定</button>':'')+(mo?'<button class="go" data-pick="old">旧図面の範囲を指定</button>':'');
+  }else $('miss').hidden=true;
   $('oldSum').textContent=`（${S.oldPages.length}ページ・図番あり ${S.oldPages.filter(p=>p.no).length}）`;
   // 出力プレビュー
   $('strip').innerHTML=seq.map((s,k)=>{const lab=s.kind==='rep'?'差替':s.kind==='add'?'追加':'';
@@ -350,17 +482,73 @@ async function openView(side,i){
   else{op=S.oldPages[i];const r=S.rows.find(r=>r.target===String(i));if(r)np=r.np}
   $('mTitle').textContent=(np?'新 '+(np.no||''):'')+(np&&op?'　⇔　':'')+(op?'旧 '+(op.i+1)+'p '+(op.no||''):'');
   if(op)b.append(await big(S.oldDoc,op.i,'旧図面 '+(op.i+1)+'ページ　'+(op.no||'図番なし')));
-  if(np)b.append(await big(S.newDoc,np.i,'新図面 '+(np.i+1)+'ページ　'+(np.no||'図番なし')));
+  if(np)b.append(await big(S.newDoc,np.i,'新図面 '+srcLabel(np.i)+'　'+(np.no||'図番なし')));
 }
 document.addEventListener('click',e=>{const t=e.target.closest('button.th');if(t)openView(t.dataset.side,+t.dataset.i)});
 const closeM=()=>{$('modal').classList.remove('on');$('mBody').innerHTML=''};
 $('mClose').addEventListener('click',closeM);
 $('modal').addEventListener('click',e=>{if(e.target.id==='modal')closeM()});
-document.addEventListener('keydown',e=>{if(e.key==='Escape')closeM()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeM();closePick()}});
+
+// ---------- 読取範囲の指定 ----------
+const PK={key:null,doc:null,pages:null,i:0,zoom:true,rect:null,drag:null,tok:0};
+const VIEW=()=>PK.zoom?[.5,.6,1,1]:[0,0,1,1];
+function openPick(key){
+  if(!S.analyzed)return;
+  PK.key=key;PK.doc=key==='old'?S.oldDoc:S.newDoc;PK.pages=key==='old'?S.oldPages:S.newPages;
+  const miss=PK.pages.find(p=>!p.no&&(p.i>0||PK.pages.length===1));PK.i=miss?miss.i:Math.min(1,PK.pages.length-1);
+  PK.rect=S.custom[key];PK.zoom=true;$('pkZoom').textContent='全体を表示';
+  $('pkTitle').textContent=(key==='old'?'旧図面':'新図面')+'：図番の読取範囲を指定';
+  $('pkRes').textContent=PK.rect?'前回指定した範囲を表示しています。':'まだ範囲が指定されていません。';$('pkOk').disabled=!PK.rect;
+  $('pick').classList.add('on');drawPick();
+}
+async function drawPick(){
+  const tok=++PK.tok;const pg=await PK.doc.pdf.getPage(PK.i+1);const v1=pg.getViewport({scale:1});const[a,b,c,d]=VIEW();
+  $('pkPage').textContent=(PK.i+1)+' / '+PK.pages.length+'ページ（'+(PK.pages[PK.i].no||'図番なし')+'）';
+  const box=document.querySelector('#pick .pb');const W=Math.max(300,box.clientWidth-8),H=Math.max(200,box.clientHeight-8);
+  const sc=Math.min(W/(v1.width*(c-a)),H/(v1.height*(d-b)))*(window.devicePixelRatio||1);
+  const cv=$('pkCv');const x0=v1.width*a*sc,y0=v1.height*b*sc;
+  cv.width=Math.ceil(v1.width*(c-a)*sc);cv.height=Math.ceil(v1.height*(d-b)*sc);cv.style.width=(cv.width/(window.devicePixelRatio||1))+'px';
+  const x=cv.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,cv.width,cv.height);
+  await pg.render({canvasContext:x,viewport:pg.getViewport({scale:sc,offsetX:-x0,offsetY:-y0})}).promise;
+  if(tok===PK.tok)showRect();
+}
+function showRect(){const r=PK.rect,el=$('pkRect');if(!r){el.style.display='none';return}
+  const[a,b,c,d]=VIEW();const L=(r[0]-a)/(c-a),T=(r[1]-b)/(d-b),Rr=(r[2]-a)/(c-a),B=(r[3]-b)/(d-b);
+  if(Rr<0||B<0||L>1||T>1){el.style.display='none';return}
+  Object.assign(el.style,{display:'block',left:L*100+'%',top:T*100+'%',width:(Rr-L)*100+'%',height:(B-T)*100+'%'});}
+function toPage(e){const r=$('pkCv').getBoundingClientRect();const[a,b,c,d]=VIEW();
+  const fx=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),fy=Math.min(1,Math.max(0,(e.clientY-r.top)/r.height));
+  return[a+fx*(c-a),b+fy*(d-b)];}
+$('pkWrap').addEventListener('pointerdown',e=>{e.preventDefault();$('pkWrap').setPointerCapture(e.pointerId);PK.drag=toPage(e);PK.rect=[...PK.drag,...PK.drag];showRect()});
+$('pkWrap').addEventListener('pointermove',e=>{if(!PK.drag)return;const q=toPage(e),s0=PK.drag;PK.rect=[Math.min(s0[0],q[0]),Math.min(s0[1],q[1]),Math.max(s0[0],q[0]),Math.max(s0[1],q[1])];showRect()});
+$('pkWrap').addEventListener('pointerup',async()=>{if(!PK.drag)return;PK.drag=null;const r=PK.rect;
+  if(!r||r[2]-r[0]<.008||r[3]-r[1]<.005){PK.rect=null;showRect();$('pkRes').textContent='範囲が小さすぎます。もう少し大きく囲んでください。';$('pkOk').disabled=true;return}
+  $('pkRes').textContent='このページで読み取り中…';$('pkOk').disabled=true;
+  try{const pg=await PK.doc.pdf.getPage(PK.i+1);const t={pdf:PK.doc.pdf,custom:r,only:true,hit:{},thit:{}};const res=await readNo(pg,t);
+    $('pkRes').textContent=res.no?'このページの読取結果：'+res.no+'　→ よければ「読み直す」を押してください':'この範囲では図番が読めませんでした。図番を少し余白を含めて囲み直してください。';
+    $('pkOk').disabled=!res.no;
+  }catch(e){$('pkRes').textContent='読み取りに失敗しました：'+(e.message||e)}
+});
+$('pkPrev').addEventListener('click',()=>{if(PK.i>0){PK.i--;drawPick()}});
+$('pkNext').addEventListener('click',()=>{if(PK.i<PK.pages.length-1){PK.i++;drawPick()}});
+$('pkZoom').addEventListener('click',()=>{PK.zoom=!PK.zoom;$('pkZoom').textContent=PK.zoom?'全体を表示':'右下を拡大';drawPick()});
+const closePick=()=>$('pick').classList.remove('on');
+$('pkCancel').addEventListener('click',closePick);
+$('pkOk').addEventListener('click',async()=>{
+  const key=PK.key,doc=PK.doc;S.custom[key]=PK.rect;doc.custom=PK.rect;closePick();
+  const label=key==='old'?'旧図面':'新図面';$('bAnalyze').disabled=true;prog(0);
+  try{const pages=await analyzeDoc(doc,label+'（指定範囲で読み直し）',0,1,PK.pages);
+    if(key==='old')S.oldPages=pages;else S.newPages=pages;
+    const m=pages.filter(p=>!p.no).length;status(label+'を指定範囲で読み直しました'+(m?'（読めず '+m+'ページ）':'')+'。照合結果を確認してください。');render();
+  }catch(e){console.error(e);status('エラー：'+(e.message||e))}
+  $('bAnalyze').disabled=false;prog(1);
+});
+document.addEventListener('click',e=>{const b=e.target.closest('button[data-pick]');if(b)openPick(b.dataset.pick)});
 
 // ---------- 実行 ----------
 function stamp(){const d=new Date();return d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0')}
-function logText(){return S.seq.map((s,k)=>s.kind==='rep'?`${k+1}p ${s.p.no}　差替（旧 ${s.old.i+1}p → 新 ${s.p.i+1}p）`:s.kind==='add'?`${k+1}p ${s.p.no||'図番なし'}　追加（新 ${s.p.i+1}p）`:null).filter(Boolean).join('\n')}
+function logText(){return S.seq.map((s,k)=>s.kind==='rep'?`${k+1}p ${s.p.no}　差替（旧 ${s.old.i+1}p → 新 ${srcLabel(s.p.i)}）`:s.kind==='add'?`${k+1}p ${s.p.no||'図番なし'}　追加（新 ${srcLabel(s.p.i)}）`:null).filter(Boolean).join('\n')}
 async function savePdf(bytes,name){
   const blob=new Blob([bytes],{type:'application/pdf'});
   let dl=null;try{if(window.claude&&window.claude.use)dl=await window.claude.use('downloads')}catch(e){}
